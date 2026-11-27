@@ -112,6 +112,7 @@ DEFAULT_BUNDLES += eda-bundle-talos-1-13-6-k8s-$(subst .,-,$(K8S_VERSION))
 DEFAULT_BUNDLES += eda-bundle-tools-3-0-0
 DEFAULT_BUNDLES += eda-bundle-storage-3-0-0
 DEFAULT_BUNDLES += eda-bundle-metallb-0-13-7
+DEFAULT_BUNDLES += eda-bundle-metallb-0-13-12
 DEFAULT_BUNDLES += eda-bundle-metallb-0-16-1
 endif
 
