@@ -3,8 +3,11 @@ kind: ConfigMap
 metadata:
   name: apply-setters-fn-config
 data:
+  REGISTRY: ghcr.io/nokia-eda/adm
   USER_REPOS_TO_CREATE: "" # A space separated list of repository names eg: "repo1 repo2 repo3"
-  B64_ASSET_HOST_GIT_USERNAME: ZWRh # echo -n "eda" | base64
-  B64_ASSET_HOST_GIT_PASSWORD: ZWRh # echo -n "eda" | base64
+  # Forgejo users and orgs share one namespace: the username must differ from FORGEJO_EDA_ORG_NAME (default "eda").
+  B64_ASSET_HOST_GIT_USERNAME: ZWRhLWFkbWlu # echo -n "eda-admin" | base64
+  B64_ASSET_HOST_GIT_PASSWORD: ZWRhLWFkbWlu # echo -n "eda-admin" | base64
   B64_ASSET_HOST_ARTIFACTS_HTPASSWORD: ZWRhOiRhcHIxJE15RHNDZE1CJDBVRWNEc2RHWG9xaFdTZW5VVTBNSjEK # printf $(htpasswd -nb eda eda) | base64
-  B64_ASSET_HOST_REGISTRY_HTPASSWORD: ZWRhOiRhcHIxJE15RHNDZE1CJDBVRWNEc2RHWG9xaFdTZW5VVTBNSjEK # printf $(htpasswd -nb eda eda) | base64
+  B64_ASSET_HOST_REGISTRY_USERNAME: ZWRh # echo -n "eda" | base64
+  B64_ASSET_HOST_REGISTRY_PASSWORD_HASH: JDJ5JDA1JG9SdFUzMEpYV1ZKbWR4V01XT20uU094Qlh3OVdYNldVY0tRTHp4Z3NIWFh5dy5Cc0p5aUN1 # bcrypt only: htpasswd -nbB eda eda | head -n1 | cut -d: -f2- | tr -d '\n' | base64 -w0

@@ -28,7 +28,7 @@ UNAME := $(shell uname)
 # Lowercase - sane version
 OS := $(shell echo "$(UNAME)" | tr '[:upper:]' '[:lower:]')
 
-EDAADM_VERSION ?= v4.1.0
+EDAADM_VERSION ?= v5.0.0
 EDAADM_SRC ?= https://github.com/nokia-eda/edaadm/releases/download/$(EDAADM_VERSION)/edaadm-$(OS)-$(ARCH)
 
 # Number of workers to use in bundle save operations (half of online CPUs, nproc/2)
@@ -43,11 +43,6 @@ endif
 
 INSECURE_REGISTRY ?= 1
 
-ARGS_INSECURE=
-ifeq ($(INSECURE_REGISTRY),1)
-ARGS_INSECURE += --dest-registry-insecure
-endif
-
 ## Curl options:
 CURL_OPTS ?= --fail --show-error --location
 CURL ?= curl --silent $(CURL_OPTS)
@@ -56,7 +51,7 @@ CURL_PM ?= curl $(CURL_OPTS)
 # use the progress bar instead of the meter - does weird things in output if there are multiple redirects/hops
 CURL_PB ?= curl $(CURL_OPTS) --progress-bar
 
-TALOS_IMAGER_IMG ?= ghcr.io/siderolabs/imager:v1.13.6
+TALOS_IMAGER_IMG ?= ghcr.io/siderolabs/imager:v1.14.6
 
 # This is the parent directory where we store/load everything for this Makefile
 OUTPUT_DIR ?= $(TOP_DIR)/eda-cargo
@@ -78,16 +73,17 @@ K8S_VERSION := 1.34.1
 else ifeq ($(EDA_CORE_MAJOR).$(EDA_CORE_MINOR),26.4)
 K8S_VERSION := 1.34.1
 else
-K8S_VERSION := 1.36.2
+K8S_VERSION := 1.37.1
 endif
 endif
 
-EDA_ASSETS_IMAGE_CACHE ?= $(TOP_DIR)/eda-assets-image-cache-4-0-0.yaml
+EDA_ASSETS_IMAGE_CACHE ?= $(TOP_DIR)/eda-assets-image-cache-5-0-0.yaml
 
 B64_ASSET_HOST_REGISTRY_USERNAME ?= $(B64_ASSET_HOST_ARTIFACTS_USERNAME)
 B64_ASSET_HOST_REGISTRY_PASSWORD ?= $(B64_ASSET_HOST_ARTIFACTS_PASSWORD)
 ASSET_HOST_GIT_SCHEME ?= https
 ASSET_HOST_ARTIFACTS_SCHEME ?= https
+UNIFIED_ASSET_HOST_GIT_ORG_NAME ?= eda
 # Maintain backwards compatibility for old variable that has a typo
 ASSET_HOST_ARITFACTS_SCHEME ?= $(ASSET_HOST_ARTIFACTS_SCHEME)
 
@@ -107,10 +103,16 @@ DEFAULT_BUNDLES=
 DEFAULT_BUNDLES += eda-bundle-core-$(subst .,-,$(EDA_CORE_VERSION))
 DEFAULT_BUNDLES += eda-bundle-apps-$(subst .,-,$(EDA_APPS_VERSION))
 
+# Talos + Kubernetes bundle selected for this release (K8S_VERSION follows EDA_CORE_VERSION)
+K8S_BUNDLE := eda-bundle-talos-1-14-6-k8s-$(subst .,-,$(K8S_VERSION))
+
+# Rook/Ceph storage bundle for the current release
+STORAGE_BUNDLE := eda-bundle-storage-3-0-0
+
 ifndef SKIP_DEFAULT_BUNDLES
-DEFAULT_BUNDLES += eda-bundle-talos-1-13-6-k8s-$(subst .,-,$(K8S_VERSION))
+DEFAULT_BUNDLES += $(K8S_BUNDLE)
 DEFAULT_BUNDLES += eda-bundle-tools-3-0-0
-DEFAULT_BUNDLES += eda-bundle-storage-3-0-0
+DEFAULT_BUNDLES += $(STORAGE_BUNDLE)
 DEFAULT_BUNDLES += eda-bundle-metallb-0-13-7
 DEFAULT_BUNDLES += eda-bundle-metallb-0-13-12
 DEFAULT_BUNDLES += eda-bundle-metallb-0-16-1
@@ -169,7 +171,7 @@ load-$1: | $(OUTPUT_DIR) $(EDAADM) check-load-params
 			export _ASSET_HOST_REGISTRY=$(ASSET_HOST_REGISTRY)																			;\
 		else																															 \
 			export _ASSET_HOST_ARTIFACTS="$(ASSET_HOST_ARTIFACTS_SCHEME)://$(ASSET_HOST)/artifacts-upload"								;\
-			export _ASSET_HOST_GIT=$(ASSET_HOST_GIT_SCHEME)://$(ASSET_HOST)/git/$$$$(echo -n "$(B64_ASSET_HOST_GIT_USERNAME)" | base64 -d)	;\
+			export _ASSET_HOST_GIT=$(ASSET_HOST_GIT_SCHEME)://$(ASSET_HOST)/git/$(UNIFIED_ASSET_HOST_GIT_ORG_NAME)						;\
 			export _ASSET_HOST_REGISTRY=$(ASSET_HOST)																					;\
 		fi																																;\
 		echo "--> [LOAD] $1"																											;\
@@ -179,20 +181,29 @@ load-$1: | $(OUTPUT_DIR) $(EDAADM) check-load-params
 			echo "        did you run save-$(1) ?"																						;\
 			exit 1																														;\
 		fi 																																;\
+		dest_auth=$(OUTPUT_DIR)/.dest-auth-$1.yaml																						;\
+		trap 'rm -f "$$$${dest_auth}"' EXIT																								;\
+		reg_insecure=false																												;\
+		if [[ "$(INSECURE_REGISTRY)" == "1" ]]; then reg_insecure=true; fi																;\
+		EDAADM_B64_INPUT=true																											 \
+		EDAADM_REGISTRY="$$$${_ASSET_HOST_REGISTRY}"																					 \
+		EDAADM_REGISTRY_USER="$(B64_ASSET_HOST_REGISTRY_USERNAME)"																		 \
+		EDAADM_REGISTRY_PASS="$(B64_ASSET_HOST_REGISTRY_PASSWORD)"																		 \
+		EDAADM_REGISTRY_INSECURE=$$$${reg_insecure}																						 \
+		EDAADM_REPOSERVER="$$$${_ASSET_HOST_GIT}"																						 \
+		EDAADM_REPOSERVER_USER="$(B64_ASSET_HOST_GIT_USERNAME)"																			 \
+		EDAADM_REPOSERVER_PASS="$(B64_ASSET_HOST_GIT_PASSWORD)"																			 \
+		EDAADM_REPOSERVER_INSECURE=true																									 \
+		EDAADM_ARTIFACTSERVER="$$$${_ASSET_HOST_ARTIFACTS}"																				 \
+		EDAADM_ARTIFACTSERVER_USER="$(B64_ASSET_HOST_ARTIFACTS_USERNAME)"																 \
+		EDAADM_ARTIFACTSERVER_PASS="$(B64_ASSET_HOST_ARTIFACTS_PASSWORD)"																 \
+		EDAADM_ARTIFACTSERVER_INSECURE=true																								 \
+		$(EDAADM) bundle gen-auth -o $$$${dest_auth} --force																			;\
 		$(EDAADM) bundle load \
 		-f $(2) \
 		-l $$$${from} \
-		--dest-registry $$$${_ASSET_HOST_REGISTRY} \
-		--dest-registry-user $(B64_ASSET_HOST_REGISTRY_USERNAME) \
-		--dest-registry-pass $(B64_ASSET_HOST_REGISTRY_PASSWORD) \
-		$(ARGS_INSECURE) \
-		--dest-artifactserver "$$$${_ASSET_HOST_ARTIFACTS}" \
-		--dest-artifactserver-user $(B64_ASSET_HOST_ARTIFACTS_USERNAME) \
-		--dest-artifactserver-pass $(B64_ASSET_HOST_ARTIFACTS_PASSWORD) \
-		--dest-reposerver "$$$${_ASSET_HOST_GIT}" \
-		--dest-reposerver-user $(B64_ASSET_HOST_GIT_USERNAME)	 \
-		--dest-reposerver-pass $(B64_ASSET_HOST_GIT_PASSWORD)	;\
-		echo "--> [LOAD] Loaded from $1"					;\
+		--dest-config $$$${dest_auth}																									;\
+		echo "--> [LOAD] Loaded from $1"																								;\
 	}
 endef
 
@@ -242,6 +253,10 @@ HELP_ENTRIES+=ls-$(1)-bundles|List $(3)::
 ls-$(1)-bundles: | $(BASE)
 ifeq ($(1),default)
 	@echo "--> Default eda core version to load/save: EDA_CORE_VERSION=$(EDA_CORE_VERSION), EDA_APPS_VERSION=$(EDA_APPS_VERSION) K8S_VERSION=$(K8S_VERSION)"
+else ifeq ($(1),k8s)
+	@echo "--> K8s bundle for EDA_CORE_VERSION=$(EDA_CORE_VERSION) (K8S_VERSION=$(K8S_VERSION))"
+else ifeq ($(1),storage)
+	@echo "--> Storage bundle for the current release"
 endif
 	@{	\
 		if [[ -z "$(2)" ]]; then echo "--> ERROR: No $(1) bundles found" && exit 1; fi									;\
@@ -264,6 +279,8 @@ $(eval $(call generate-bulk-targets-from-list,importer-app,$(IMPORTER_BUNDLES),'
 $(eval $(call generate-bulk-targets-from-list,notification-app,$(NOTIFICATION_BUNDLES),'bundles that send notifications about the system'))
 $(eval $(call generate-bulk-targets-from-list,sim,$(SIM_BUNDLES),'bundles for use in digital twins'))
 $(eval $(call generate-bulk-targets-from-list,user,$(USER_BUNDLES),'bundles provided by the user in $(USER_BUNDLES_DIR)',user-))
+$(eval $(call generate-bulk-targets-from-list,k8s,$(K8S_BUNDLE),'the k8s bundle for the current release'))
+$(eval $(call generate-bulk-targets-from-list,storage,$(STORAGE_BUNDLE),'the storage bundle for the current release'))
 
 ## File targets
 ## ----------------------------------------------------------------------------|
@@ -278,96 +295,6 @@ $(TOOLS): | $(BASE)
 
 $(EDAADM): | $(TOOLS)
 	@$(call download-bin,$(EDAADM),$(EDAADM_SRC))
-
-## Operations:
-## ----------------------------------------------------------------------------|
-
-.PHONY: create-assets-host-bootstrap-image-cache
-create-assets-host-bootstrap-image-cache: | $(OUTPUT_DIR) $(EDAADM) ## Create the image cache used to self bootstrap the asset cluster
-	@{	\
-		$(EDAADM) bundle cache-create								 \
-		--output-cache-path $(OUTPUT_DIR)/eda-assets-image-cache	 \
-		--assets $(EDA_ASSETS_IMAGE_CACHE)							;\
-	}
-
-.PHONY: does-image-cache-exist
-does-image-cache-exist: | $(OUTPUT_DIR)
-	@{	\
-		image_cache_loc=$(OUTPUT_DIR)/eda-assets-image-cache	;\
-		if [[ ! -d  "$${image_cache_loc}" ]]; then \
-			echo "[ERROR] IMAGE_CACHE to embed in iso does not exist!"	;\
-			echo "        did you run create-assets-host-bootstrap-image-cache";\
-			exit 1														;\
-		fi																;\
-	}
-
-.PHONY: pull-talos-imager-container
-pull-talos-imager-container: ## Pull the image for talos imager to create iso's
-	docker pull $(TALOS_IMAGER_IMG)
-
-.PHONY: create-asset-vm-metal-boot-iso
-create-asset-vm-metal-boot-iso: | $(OUTPUT_DIR) pull-talos-imager-container does-image-cache-exist ## Create the bare-metal iso for the asset-hoster
-	@{	\
-		to=$(OUTPUT_DIR)/talos-asset-vm-boot-imgs								;\
-		output_file_name=metal-amd64.iso										;\
-		output_file=$${to}/$${output_file_name}									;\
-		rename_file=$${to}/asset-vm-$${output_file_name}						;\
-		image_cache_loc=$(OUTPUT_DIR)/eda-assets-image-cache					;\
-		mkdir -p $(OUTPUT_DIR)/talos-asset-vm-boot-imgs							;\
-		docker run \
-		--rm -t \
-		-v $${to}:/secureboot:ro \
-		-v $${to}:/out \
-		-v $${image_cache_loc}:/image-cache.oci:ro \
-		$(TALOS_IMAGER_IMG) \
-		iso --image-cache /image-cache.oci --extra-kernel-arg net.ifnames=0 --extra-kernel-arg=-console --extra-kernel-arg=console=ttyS0 ;\
-		\mv -fv $${output_file} $${rename_file}									;\
-		echo "--> INFO: Created $$(readlink -f $${rename_file})"				;\
-	}
-
-.PHONY: create-asset-vm-nocloud-boot-iso
-create-asset-vm-nocloud-boot-iso: | $(OUTPUT_DIR) pull-talos-imager-container does-image-cache-exist ## Create the nocloud iso for the asset-hoster
-	@{	\
-		to=$(OUTPUT_DIR)/talos-asset-vm-boot-imgs								;\
-		output_file_name=nocloud-amd64.iso										;\
-		output_file=$${to}/$${output_file_name}									;\
-		rename_file=$${to}/asset-vm-$${output_file_name}						;\
-		image_cache_loc=$(OUTPUT_DIR)/eda-assets-image-cache					;\
-		mkdir -p $(OUTPUT_DIR)/talos-asset-vm-boot-imgs							;\
-		docker run \
-		--rm -t \
-		-v $${to}:/secureboot:ro \
-		-v $${to}:/out \
-		-v $${image_cache_loc}:/image-cache.oci:ro \
-		$(TALOS_IMAGER_IMG) \
-		iso --image-cache /image-cache.oci --platform nocloud ;\
-		\mv -fv $${output_file} $${rename_file}									;\
-		echo "--> INFO: Created $$(readlink -f $${rename_file})"				;\
-	}
-
-.PHONY: create-asset-vm-vmware-boot-ova
-create-asset-vm-vmware-boot-ova: | $(OUTPUT_DIR) pull-talos-imager-container does-image-cache-exist ## Create the vmware ova for the asset-hoster
-	@{	\
-		to=$(OUTPUT_DIR)/talos-asset-vm-boot-imgs								;\
-		output_file_name=vmware-amd64.ova										;\
-		output_file=$${to}/$${output_file_name}									;\
-		rename_file=$${to}/asset-vm-$${output_file_name}						;\
-		image_cache_loc=$(OUTPUT_DIR)/eda-assets-image-cache					;\
-		mkdir -p $(OUTPUT_DIR)/talos-asset-vm-boot-imgs							;\
-		docker run \
-		--rm -t \
-		-v $${to}:/secureboot:ro \
-		-v $${to}:/out \
-		-v $${image_cache_loc}:/image-cache.oci:ro \
-		$(TALOS_IMAGER_IMG) \
-		vmware --image-cache /image-cache.oci ;\
-		\mv -fv $${output_file} $${rename_file}									;\
-		echo "--> INFO: Created $$(readlink -f $${rename_file})"				;\
-	}
-
-.PHONY: download-talos-stock-boot-media
-download-talos-stock-boot-media: | $(EDAADM) ## Download the Talos boot media for all supported platforms
-	$(EDAADM) images -t all -s $(OUTPUT_DIR)/talos-stock-boot-media
 
 
 ##@ Helper targets

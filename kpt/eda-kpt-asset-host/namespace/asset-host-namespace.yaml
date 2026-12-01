@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: "eda-assets" # kpt-set: ${EDA_NAMESPACE_ASSET_HOST}
-  labels:
-    pod-security.kubernetes.io/enforce: privileged

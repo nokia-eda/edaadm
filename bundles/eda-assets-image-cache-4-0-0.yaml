@@ -3,7 +3,6 @@ name: edaadm-asset-host-image-cache-4.0.0
 assets:
     registries:
         - name: ghcr.io
-          auth: null
           images:
             - name: nokia-eda/adm/ext/busybox
               tags:
@@ -48,7 +47,6 @@ assets:
               tags:
                 - v1.13.6
         - name: registry.k8s.io
-          auth: null
           images:
             - name: coredns/coredns
               tags:
@@ -80,5 +78,3 @@ assets:
             - name: pause
               tags:
                 - 3.10.1
-    repos: []
-    artifacts: []
